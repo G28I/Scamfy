@@ -1,0 +1,22 @@
+# Isolated PostgreSQL 17 test container for Scamfy integration tests.
+# Strictly bound to localhost (127.0.0.1:55432) with ephemeral tmpfs storage.
+# Never shares volumes, credentials, or networks with application/production databases.
+
+services:
+  scamfy-test-db:
+    image: postgres:17-alpine
+    container_name: scamfy-integration-test-db
+    restart: "no"
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_DB: scamfy_integration_test
+      POSTGRES_USER: scamfy_test_role
+      POSTGRES_PASSWORD: scamfy_test_local_only_pw
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scamfy_test_role -d scamfy_integration_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

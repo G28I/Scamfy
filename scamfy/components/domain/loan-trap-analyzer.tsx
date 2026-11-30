@@ -461,7 +461,7 @@ export function LoanTrapAnalyzer({
 
               <p className="text-xs text-muted-foreground leading-relaxed pt-1 border-t border-border/50">
                 <strong>Analysis Summary:</strong> {loanMetrics.riskSummary}
-                <span className="block text-[11px] text-muted-foreground/80 mt-1">
+                <span className="block text-[11px] text-muted-foreground mt-1">
                   * Note: Calculated as simple annualized borrowing cost for single-repayment loans (net disbursed vs total repayment). Installment-based loans with periodic amortizations can produce a different effective APR.
                 </span>
               </p>

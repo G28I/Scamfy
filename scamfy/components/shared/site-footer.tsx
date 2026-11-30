@@ -115,7 +115,7 @@ export function SiteFooter() {
         </div>
 
         {/* Bottom Bar */}
-        <div className="border-t border-border/60 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-muted-foreground/90">
+        <div className="border-t border-border/60 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-muted-foreground">
           <div className="flex items-center gap-2 text-center sm:text-left">
             <Lock className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
             <span>

@@ -193,6 +193,12 @@ describe("Scam Check BFF Route (/api/check)", () => {
   });
 
   it("enforces rate limiting by returning 429 when threshold is exceeded", async () => {
+    const { prisma } = await import("@/lib/prisma");
+    vi.spyOn(prisma.scamCheck, "create").mockResolvedValue({
+      id: "mock-check-id-rate-limit",
+      createdAt: new Date("2026-09-26T10:00:00.000Z"),
+    } as never);
+
     const testIp = "192.168.100.50";
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -279,6 +285,166 @@ describe("Scam Check BFF Route (/api/check)", () => {
     const data = await res.json();
     expect(data.error).toBe("PersistenceError");
     expect(data.message).toContain("Unable to record");
+  });
+
+  describe("Server-Authoritative User Attribution & Anonymous Checks", () => {
+    it("persists authenticated user ID in scamCheck.userId when session exists", async () => {
+      const authModule = await import("@/lib/auth");
+      vi.spyOn(authModule, "getAuthSession").mockResolvedValueOnce({
+        userId: "internal-db-user-id-999",
+        clerkUserId: "clerk_user_999",
+        role: "student_user",
+        email: "student@example.com",
+      });
+
+      const { prisma } = await import("@/lib/prisma");
+      const createSpy = vi.spyOn(prisma.scamCheck, "create").mockResolvedValueOnce({
+        id: "check-1",
+        createdAt: new Date(),
+      } as never);
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          overall_risk: "SAFE",
+          confidence: "low",
+          primary_category: "INFORMATIONAL",
+          secondary_categories: [],
+          signals: [],
+          extracted_entities: {
+            upi_ids: [],
+            phone_numbers: [],
+            urls: [],
+            emails: [],
+            bank_accounts: [],
+            amounts: [],
+            handles: [],
+          },
+          action_recommendations: [],
+          model_metadata: {},
+        }),
+      });
+
+      const req = new NextRequest("http://localhost:3000/api/check", {
+        method: "POST",
+        body: JSON.stringify({ text: "Checking message with authenticated user" }),
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.201" },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: "internal-db-user-id-999",
+          }),
+        })
+      );
+    });
+
+    it("persists null in scamCheck.userId for anonymous checks", async () => {
+      const authModule = await import("@/lib/auth");
+      vi.spyOn(authModule, "getAuthSession").mockResolvedValueOnce(null);
+
+      const { prisma } = await import("@/lib/prisma");
+      const createSpy = vi.spyOn(prisma.scamCheck, "create").mockResolvedValueOnce({
+        id: "check-2",
+        createdAt: new Date(),
+      } as never);
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          overall_risk: "SAFE",
+          confidence: "low",
+          primary_category: "INFORMATIONAL",
+          secondary_categories: [],
+          signals: [],
+          extracted_entities: {
+            upi_ids: [],
+            phone_numbers: [],
+            urls: [],
+            emails: [],
+            bank_accounts: [],
+            amounts: [],
+            handles: [],
+          },
+          action_recommendations: [],
+          model_metadata: {},
+        }),
+      });
+
+      const req = new NextRequest("http://localhost:3000/api/check", {
+        method: "POST",
+        body: JSON.stringify({ text: "Checking message anonymously" }),
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.202" },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: null,
+          }),
+        })
+      );
+    });
+
+    it("ignores untrusted client-supplied userId in request body and persists session userId or null", async () => {
+      const authModule = await import("@/lib/auth");
+      vi.spyOn(authModule, "getAuthSession").mockResolvedValueOnce(null);
+
+      const { prisma } = await import("@/lib/prisma");
+      const createSpy = vi.spyOn(prisma.scamCheck, "create").mockResolvedValueOnce({
+        id: "check-3",
+        createdAt: new Date(),
+      } as never);
+
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          overall_risk: "SAFE",
+          confidence: "low",
+          primary_category: "INFORMATIONAL",
+          secondary_categories: [],
+          signals: [],
+          extracted_entities: {
+            upi_ids: [],
+            phone_numbers: [],
+            urls: [],
+            emails: [],
+            bank_accounts: [],
+            amounts: [],
+            handles: [],
+          },
+          action_recommendations: [],
+          model_metadata: {},
+        }),
+      });
+
+      const req = new NextRequest("http://localhost:3000/api/check", {
+        method: "POST",
+        body: JSON.stringify({
+          text: "Checking message with spoofed body payload",
+          userId: "attacker-spoofed-user-id",
+        }),
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.203" },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: null,
+          }),
+        })
+      );
+    });
   });
 });
 

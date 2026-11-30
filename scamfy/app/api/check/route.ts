@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { RiskLevel } from "@prisma/client";
+import { getAuthSession } from "@/lib/auth";
 
 export interface CheckApiRequest {
   text: string;
@@ -229,11 +230,14 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Persist Check Record to PostgreSQL via Prisma (SEC-01, SEC-04)
+    const session = await getAuthSession(req);
+    const resolvedUserId = session?.userId ?? null;
+
     let savedRecord;
     try {
       savedRecord = await prisma.scamCheck.create({
         data: {
-          userId: null,
+          userId: resolvedUserId,
           inputHash,
           overallRisk: analysisPayload.overall_risk as RiskLevel,
           primaryCategory: analysisPayload.primary_category,

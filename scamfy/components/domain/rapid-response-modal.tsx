@@ -137,7 +137,14 @@ export function RapidResponseModal({
                 ? "Immediate Reporting Remains Essential & Eligible"
                 : "Timely Reporting Guidance"}
           </div>
-          <p className="leading-relaxed text-muted-foreground dark:text-muted-foreground">
+          <p
+            className={cn(
+              "leading-relaxed",
+              isWithinEarlyWindow
+                ? "text-amber-900 dark:text-amber-100"
+                : "text-blue-900 dark:text-blue-100"
+            )}
+          >
             {isWithinEarlyWindow ? (
               <>
                 Reporting within the initial hours maximizes the likelihood of recipient banks

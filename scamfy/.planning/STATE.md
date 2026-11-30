@@ -40,10 +40,11 @@
 ## Phase 10 Execution Checklist (Official Reporting Gateway & 1930 Route)
 - [x] Task 1: Context-Aware Official Channels Directory & Multi-Factor Router (lib/official-channels.ts, lib/__tests__/official-channels.test.ts)
 - [x] Task 2: Rapid-Response Financial Fraud Protocol & Intercept Modal (components/domain/rapid-response-modal.tsx, components/__tests__/rapid-response-modal.test.tsx)
-- [ ] Task 3: Official Reporting Gateway Directory UI & Standalone Page (components/domain/official-reporting-gateway.tsx, app/official-reporting/page.tsx, components/shared/site-header.tsx, components/shared/site-footer.tsx, components/__tests__/official-reporting-gateway.test.tsx)
-- [ ] Task 4: Factual Complaint Payload Builder & Evidence Export (lib/complaint-builder.ts, components/domain/complaint-payload-modal.tsx, lib/__tests__/complaint-builder.test.ts)
-- [ ] Task 5: Hybrid Submission Drawer & Verified Deep Links (components/domain/reporting-handoff-drawer.tsx, components/__tests__/reporting-handoff-drawer.test.tsx)
-- [ ] Task 6: Privacy-Safe Complaint Reference Tracker, Storage & API (prisma/schema.prisma, app/api/official-references/route.ts, components/domain/complaint-reference-tracker.tsx, lib/storage/complaint-tracker.ts, lib/__tests__/official-references-route.test.ts, components/__tests__/complaint-reference-tracker.test.tsx)
+- [x] Task 3: Official Reporting Gateway Directory UI (components/domain/official-reporting-gateway.tsx, components/__tests__/official-reporting-gateway.test.tsx) [Standalone route deferred to designated phase integration]
+- [x] Task 4: Factual Complaint Payload Builder & Evidence Export (lib/complaint-builder.ts, components/domain/complaint-payload-modal.tsx, lib/__tests__/complaint-builder.test.ts, components/__tests__/complaint-payload-modal.test.tsx)
+- [x] Task 5: Hybrid Submission Drawer & Verified Deep Links (components/domain/reporting-handoff-drawer.tsx, components/__tests__/reporting-handoff-drawer.test.tsx) — **ACCEPTED (Stage 1B Defect Closure Verified: 23/23 drawer tests × 5 runs + Playwright bank desk verification)**
+- [ ] Task 6: Privacy-Safe Complaint Reference Tracker, Storage & API — **STAGE 1A & STAGE 1B COMPLETE (DB Safety Hardened + Task 5 Defects Closed); STAGE 2 PENDING APPROVAL** (Sequence: Stage 2 Schema & Migration → Stage 3 Backend API → Stage 4 Tracker UI & Consent Storage → Stage 5 Integration & Release Verification)
+- [ ] Pending Deliverables Preserved: `OFF-06` privacy amendment, standalone `/official-reporting` page, header/footer navigation integration, remaining auth/dynamic accessibility verification, and default Turbopack build investigation
 
 ---
 
@@ -58,5 +59,16 @@
 
 ---
 
+## Authentication & Access-Control Hardening Verification (Stage 0 Approved Scope)
+- [x] **Server-Side Route Authorization**: `/cases` protected server-side via Clerk `auth()`; unauthenticated visits redirect to `/sign-in?redirect_url=/cases` before private content renders with zero flash.
+- [x] **Safe Redirect Sanitization & Clerk Wiring**: `getSafeRedirectUrl()` enforces relative path restrictions, blocking open redirects (`//evil.com`), external schemes (`https://`, `javascript:`), backslash evasion (`/\`, `/%5c`), CRLF/control chars, and unsafe fallbacks. Wired directly into Clerk's `forceRedirectUrl`, `fallbackRedirectUrl`, and `signUpUrl`/`signInUrl` parameters on `/sign-in` and `/sign-up`.
+- [x] **Authoritative User Attribution**: `POST /api/check` resolves `userId` via server session (`getAuthSession`), recording `userId: session?.userId ?? null` and discarding untrusted client-supplied user IDs.
+- [x] **Truthful Account Messaging**: Updated `/sign-in` and `/sign-up` copy to strictly promise functional capabilities ("Keep your next steps in one place. Create an account to contribute suspicious indicators to Scamfy's community threat intelligence. Continue using basic scam checks without an account.") without advertising unbuilt evidence vaults or saved scam history. Calibrated `/cases` to describe confidential incident preparation guidance rather than an active evidence storage vault.
+- [x] **Low-Friction Reporting CTA**: `ReportIndicatorDialog` displays a contextual warning banner and "Sign In to Report" CTA linking to `/sign-in?redirect_url=/intel` for signed-out users instead of a dead-end 401 error.
+- [x] **Dismissible Post-Check Conversion**: `ScamCheckResult` presents a non-intrusive, dismissible registration prompt for unauthenticated visitors.
+- [x] **Verification Gate Passed**: 40 Vitest test suites (276 tests passing), `tsc --noEmit` clean, `eslint` 0 warnings, `git diff --check` clean, Next.js 16 production build (`next build`) succeeded with Turbopack in 22.6s.
+
+---
+
 ## Immediate Next Actions
-Phase 10 Task 2 verified (unit tests, typecheck, lint, build, browser test passing). Standing by for explicit authorization to execute Task 3 (Official Reporting Gateway Directory UI & Standalone Page).
+Authentication & access-control hardening verified across 40 unit test suites, typecheck, lint, and Next.js production build. Ready to proceed with remaining roadmap tasks upon authorization.

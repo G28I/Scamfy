@@ -238,7 +238,7 @@ export default function IntelPage() {
                 <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
                 <div>
                   <AlertTitle className="font-bold">Verified Threat Pattern Signatures</AlertTitle>
-                  <AlertDescription className="text-xs leading-relaxed opacity-90 mt-1">
+                  <AlertDescription className="text-xs leading-relaxed mt-1">
                     All indicators in this view have undergone human moderator triage and cross-verification. Indicators reflect crowd-sourced technical signals and do not constitute a legal or judicial determination (AI-05).
                   </AlertDescription>
                 </div>
@@ -250,7 +250,7 @@ export default function IntelPage() {
                 <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
                 <div>
                   <AlertTitle className="font-bold">Unverified Community Submissions</AlertTitle>
-                  <AlertDescription className="text-xs leading-relaxed opacity-90 mt-1">
+                  <AlertDescription className="text-xs leading-relaxed mt-1">
                     These indicators were reported by community users and are queued for moderator verification. They are NOT confirmed threat signatures and must not be treated as authoritative findings.
                   </AlertDescription>
                 </div>

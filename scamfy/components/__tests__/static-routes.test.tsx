@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import React from "react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import NotFound from "@/app/not-found";
 import CasesPage from "@/app/cases/page";
 import ReportPage from "@/app/report/page";
+
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: vi.fn(async () => ({ userId: "mock_test_victim_user" })),
+}));
 
 describe("Hardened Static and Error Routes", () => {
   describe("Custom 404 Page (app/not-found.tsx)", () => {
@@ -17,10 +21,11 @@ describe("Hardened Static and Error Routes", () => {
   });
 
   describe("Victim Case Center (app/cases/page.tsx)", () => {
-    it("renders private case workspace with confidential notice", () => {
-      render(<CasesPage />);
+    it("renders private case workspace with confidential notice", async () => {
+      const page = await CasesPage();
+      render(page);
       expect(screen.getByRole("heading", { level: 1, name: /Victim Case Center/i })).toBeDefined();
-      expect(screen.getByText(/Zero-Leakage Private Evidence Storage/i)).toBeDefined();
+      expect(screen.getByText(/Confidential Incident Preparation Session/i)).toBeDefined();
     });
   });
 

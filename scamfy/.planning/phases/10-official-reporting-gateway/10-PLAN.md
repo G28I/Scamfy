@@ -107,21 +107,15 @@ requirements:
 - **Requirements Satisfied**: `OFF-04`, `OFF-05`, `OOS-05`.
 
 ### Task 6: Privacy-Safe Complaint Reference Tracker, Storage & API (`prisma/schema.prisma`, `app/api/official-references/route.ts`, `components/domain/complaint-reference-tracker.tsx`, `lib/storage/complaint-tracker.ts`, `lib/__tests__/official-references-route.test.ts`, `components/__tests__/complaint-reference-tracker.test.tsx`)
-- **Action**:
-  - Extend `prisma/schema.prisma` with data-minimized `OfficialComplaintReference` model:
-    - Stores *only* `{ agency, referenceNumber, filingDate, status, followUpDate, notes }`.
-    - Strictly excludes full complaint narratives, screenshots, and financial credentials.
-    - Run Prisma database migration.
-  - Implement Next.js BFF route `app/api/official-references/route.ts`:
-    - Validates request body with strict Zod schemas (`lib/schemas/official-references.ts`).
-    - Enforces server-side authorization: `userId` strictly derived from Clerk session (`auth().userId`). Client-supplied user IDs are rejected.
-    - Rate-limited and sanitized. Zero logging of complaint details or credentials.
-  - Implement `ComplaintReferenceTracker` UI component:
-    - Form to record 1930 SMS ticket, Cybercrime ACK, or bank dispute reference number.
-    - Client-side `localStorage` fallback for anonymous users with clear disclaimer and prominent "Clear Stored Reference" deletion button.
-    - Non-color-only status badges (`CheckCircle` for Frozen, `Clock` for Under Investigation, `AlertTriangle` for Lodged).
-  - Integrate into `app/official-reporting/page.tsx` and author comprehensive test suite.
-- **Requirements Satisfied**: `OFF-06`, `SEC-01`, `SEC-03`, `SEC-05`.
+- **Stage 1A (Complete — Isolated DB & Safety Gate)**:
+  - Provisioned isolated local PostgreSQL 17 test infrastructure (`scripts/test-db.ps1` + `docker-compose.test.yml`) bound to `127.0.0.1:55432` with `scamfy_integration_test` and restricted `scamfy_test_role`.
+  - Implemented fail-closed `lib/testing/db-guard.ts` (`TEST_DATABASE_URL`, `SCAMFY_ALLOW_DESTRUCTIVE_DB_TESTS`, remote-host rejection, `current_database()`, `current_user`, `inet_server_addr()`, `scamfy_test_meta._scamfy_test_instance_sentinel`, and `WeakSet` client identity verification).
+  - Separated `npm run test:unit`, `npm run test:integration`, and `npm run test:all`.
+- **Stage 1B+ Mandatory Architecture Corrections (Pending Implementation Approval)**:
+  - **Reference Confidentiality**: Treat complaint reference numbers as confidential user-associated data (not inherently non-PII). Regex validation alone cannot guarantee exclusion of bank account numbers, Aadhaar numbers, or UTRs; document encryption, access-control, and retention requirements before finalizing storage.
+  - **Anonymous Storage (`OFF-06` Revision)**: Default anonymous mode to **in-memory storage**. Persistent browser storage requires explicit user consent, shared-device warnings, and a clear-data action. Never auto-import anonymous references into authenticated accounts. *(Requires approval to amend `OFF-06` `localStorage` wording.)*
+  - **User-Reported Statuses**: Use `SUBMITTED`, `ACKNOWLEDGED`, `IN_PROGRESS`, `ACTION_REQUIRED`, `RESOLVED`, and `CLOSED` — always labeled explicitly as user-reported, never implying official verification, government integration, bank notification, fund freezing, or recovery.
+  - **API Security**: Enforce atomic owner-scoped authorization, strict Zod input validation and bounded request sizes, cookie-authenticated mutation protection, deployment-appropriate rate limiting, atomic concurrency protection, explicit pagination/limits, zero sensitive request logging, `Cache-Control: no-store`, distinction between auth (`401`) and infrastructure (`503`) failures, and verified account-deletion/retention semantics.
 
 ---
 

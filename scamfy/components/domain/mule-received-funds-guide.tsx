@@ -205,7 +205,7 @@ export function MuleReceivedFundsGuide({
         {/* STEP 1: IMMEDIATE FREEZE */}
         {currentStep === 1 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-rose-500 font-bold text-base">
+            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-base">
               <Snowflake className="h-5 w-5" />
               <h3>Step 1: Immediate Fund Isolation & Freeze Protocol</h3>
             </div>
@@ -214,7 +214,7 @@ export function MuleReceivedFundsGuide({
               <p className="text-sm font-semibold text-foreground">
                 Do NOT touch, spend, or forward any part of the received money under any circumstances.
               </p>
-              <ul className="text-xs text-muted-foreground space-y-2 list-disc list-inside">
+              <ul className="text-xs text-rose-950 dark:text-rose-100 space-y-2 list-disc list-inside">
                 <li>
                   <strong className="text-foreground">Do NOT send money back:</strong> Even if the caller claims it was an accidental transfer, sending funds to a different UPI/account connects you to a money-laundering layering chain.
                 </li>

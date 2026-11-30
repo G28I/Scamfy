@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     /* Base Surfaces */
@@ -98,9 +100,9 @@
     --risk-high-glow: rgba(225, 29, 72, 0.25);
 
     --risk-critical-bg: #450a0a;
-    --risk-critical-border: #ef4444;
-    --risk-critical-text: #fee2e2;
-    --risk-critical-glow: rgba(239, 68, 68, 0.4);
+    --risk-critical-border: #dc2626;
+    --risk-critical-text: #ffffff;
+    --risk-critical-glow: rgba(220, 38, 38, 0.4);
   }
 }
 

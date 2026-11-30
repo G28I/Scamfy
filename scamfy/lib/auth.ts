@@ -79,3 +79,88 @@ export async function getAuthSession(
   }
 }
 
+/**
+ * Validates and sanitizes a candidate redirect URL to prevent open-redirect vulnerabilities.
+ * Enforces that return destinations must be safe, relative paths within the Scamfy application.
+ *
+ * Rejects:
+ * - External absolute URLs (e.g. "https://evil.com")
+ * - Protocol-relative URLs (e.g. "//evil.com")
+ * - Backslash bypasses (e.g. "/\\evil.com", "\\evil.com")
+ * - Scheme injections (e.g. "javascript:alert(1)", "data:text/html,...")
+ *
+ * @param target - Candidate redirect URL (e.g. from query parameters)
+ * @param fallback - Safe fallback destination (defaults to "/")
+ * @returns Safe relative URL path string guaranteed to be same-origin internal
+ */
+export function getSafeRedirectUrl(target?: string | null, fallback = "/"): string {
+  // Ensure the fallback itself is guaranteed to be safe and internal
+  const safeFallback =
+    typeof fallback === "string" &&
+    fallback.startsWith("/") &&
+    !fallback.startsWith("//") &&
+    !fallback.includes("\\") &&
+    !fallback.toLowerCase().includes("%5c") &&
+    !/[\x00-\x20\x7F]/.test(fallback)
+      ? fallback
+      : "/";
+
+  if (!target || typeof target !== "string") {
+    return safeFallback;
+  }
+
+  // Reject strings containing ASCII control characters or whitespace
+  if (/[\x00-\x20\x7F]/.test(target)) {
+    return safeFallback;
+  }
+
+  const trimmed = target.trim();
+  if (!trimmed || !trimmed.startsWith("/")) {
+    return safeFallback;
+  }
+
+  // Reject protocol-relative URLs ("//evil.com") or backslash bypasses ("/\evil.com", "\\evil.com", "/%5c")
+  if (
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("\\") ||
+    trimmed.toLowerCase().includes("%5c")
+  ) {
+    return safeFallback;
+  }
+
+  // Decode check to catch multi-encoded backslash or protocol-relative bypasses
+  try {
+    const decoded = decodeURIComponent(trimmed);
+    if (
+      decoded.startsWith("//") ||
+      decoded.includes("\\") ||
+      /[\x00-\x1F\x7F]/.test(decoded)
+    ) {
+      return safeFallback;
+    }
+  } catch {
+    return safeFallback;
+  }
+
+  try {
+    // Parse using a fixed dummy origin to ensure pathname and origin remain strictly local
+    const dummyOrigin = "http://localhost";
+    const parsed = new URL(trimmed, dummyOrigin);
+
+    // Verify origin is completely unchanged and protocol remains http on localhost
+    if (parsed.origin !== dummyOrigin) {
+      return safeFallback;
+    }
+
+    // Double-check pathname starts with single "/" and is not protocol-relative
+    if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) {
+      return safeFallback;
+    }
+
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return safeFallback;
+  }
+}
+

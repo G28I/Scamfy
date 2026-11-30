@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { Show } from "@clerk/nextjs";
 import {
   AlertTriangle,
   RotateCcw,
@@ -61,6 +63,7 @@ export function ScamCheckResult({
   const [showMuleWarningModal, setShowMuleWarningModal] = React.useState(isMuleThreat);
   const [showReceivedFundsGuide, setShowReceivedFundsGuide] = React.useState(false);
   const [showLoanCalculator, setShowLoanCalculator] = React.useState(false);
+  const [dismissedConversion, setDismissedConversion] = React.useState(false);
 
   const isEmergency = result.overall_risk === "CRITICAL";
   const isHighRisk = result.overall_risk === "HIGH_RISK";
@@ -127,11 +130,11 @@ export function ScamCheckResult({
       {isMuleThreat && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 font-bold text-rose-500 text-sm">
-              <AlertTriangle className="h-4 w-4" />
+            <div className="flex items-center gap-2 font-bold text-foreground text-sm">
+              <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
               <span>Money-Mule / Account Rental Risk Detected</span>
             </div>
-            <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
+            <p className="text-xs text-foreground/90 max-w-xl leading-relaxed">
               You are being asked to receive and forward funds or share your account credentials. Doing so risks immediate bank debit holds and investigation under cybercrime laws.
             </p>
           </div>
@@ -162,15 +165,15 @@ export function ScamCheckResult({
       {isLoanThreat && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 font-bold text-amber-600 dark:text-amber-400 text-sm">
-              <Calculator className="h-4 w-4 text-amber-500" />
+            <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300 text-sm">
+              <Calculator className="h-4 w-4 text-amber-600 dark:text-amber-400" />
               <span>
                 {isInvestmentOnlyThreat
                   ? "High-Yield / Ponzi Investment Trap Pattern Detected"
                   : "Predatory Loan / High-Yield Trap Pattern Detected"}
               </span>
             </div>
-            <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
+            <p className="text-xs text-amber-950 dark:text-amber-100 max-w-xl leading-relaxed">
               {isInvestmentOnlyThreat
                 ? "This message exhibits characteristics of unsustainable high-yield investment traps or unregulated Ponzi return lures. Dissect effective APY projections and compare against regulated benchmarks."
                 : "This message exhibits characteristics of predatory 7-day lending traps, advance-fee approval scams, or unsustainable high-yield returns. Dissect true borrowing costs and verify RBI regulatory compliance before proceeding."}
@@ -519,6 +522,46 @@ export function ScamCheckResult({
           )}
         </CardFooter>
       </Card>
+
+      {/* Post-Check Conversion Prompt for Signed-Out Visitors */}
+      <Show when="signed-out">
+        {!dismissedConversion && (
+          <div
+            data-testid="post-check-conversion-prompt"
+            className="rounded-xl border border-border/80 bg-muted/40 p-4 sm:p-5 text-sm shadow-xs transition-all"
+          >
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1 max-w-xl">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                  <span className="font-semibold text-foreground">
+                    Keep your next steps in one place
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Create a free account to contribute suspicious indicators to Scamfy&apos;s community threat intelligence and access private incident workspaces. Continue using basic scam checks without an account.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDismissedConversion(true)}
+                  className="text-xs flex-1 sm:flex-initial"
+                >
+                  Dismiss
+                </Button>
+                <Link
+                  href="/sign-up"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors flex-1 sm:flex-initial text-center"
+                >
+                  Create free account
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+      </Show>
 
       {/* 11. Collapsible/Expandable Received Funds Emergency Guide */}
       {isMuleThreat && showReceivedFundsGuide && (
