@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { GET as adminGet, PATCH as adminPatch } from "@/app/api/admin/reports/route";
 import { POST as reportPost } from "@/app/api/reports/route";
 import { POST as clerkWebhookPost } from "@/app/api/webhooks/clerk/route";
-import { getAuthSession } from "@/lib/auth";
+import { getAuthSession, getSafeRedirectUrl } from "@/lib/auth";
 import { IndicatorType, ReportStatus, RiskLevel, VerificationStatus, UserRole } from "@prisma/client";
 
 // Mock @clerk/nextjs/server auth helper
@@ -432,6 +432,59 @@ describe("Server-Authoritative Clerk Identity & RBAC Security Boundary", () => {
           }),
         })
       );
+    });
+  });
+
+  describe("Safe Redirect URL Sanitization (getSafeRedirectUrl)", () => {
+    it("allows valid relative internal paths", () => {
+      expect(getSafeRedirectUrl("/cases")).toBe("/cases");
+      expect(getSafeRedirectUrl("/intel")).toBe("/intel");
+      expect(getSafeRedirectUrl("/intel?tab=recent")).toBe("/intel?tab=recent");
+      expect(getSafeRedirectUrl("/report/123#details")).toBe("/report/123#details");
+      expect(getSafeRedirectUrl("/")).toBe("/");
+    });
+
+    it("rejects protocol-relative URLs (open redirect bypass) and falls back", () => {
+      expect(getSafeRedirectUrl("//evil.example.com")).toBe("/");
+      expect(getSafeRedirectUrl("//evil.example.com/phishing")).toBe("/");
+      expect(getSafeRedirectUrl("///evil.example.com")).toBe("/");
+    });
+
+    it("rejects absolute URLs with HTTP/HTTPS schemes", () => {
+      expect(getSafeRedirectUrl("https://evil.example.com")).toBe("/");
+      expect(getSafeRedirectUrl("http://attacker.com/login")).toBe("/");
+      expect(getSafeRedirectUrl("ftp://files.example.com")).toBe("/");
+    });
+
+    it("rejects javascript: and other dangerous pseudo-schemes", () => {
+      expect(getSafeRedirectUrl("javascript:alert(1)")).toBe("/");
+      expect(getSafeRedirectUrl("data:text/html,<html>")).toBe("/");
+      expect(getSafeRedirectUrl("vbscript:MsgBox(1)")).toBe("/");
+    });
+
+    it("rejects backslash evasion techniques", () => {
+      expect(getSafeRedirectUrl("/\\evil.example.com")).toBe("/");
+      expect(getSafeRedirectUrl("\\evil.example.com")).toBe("/");
+      expect(getSafeRedirectUrl("/%5Cevil.example.com")).toBe("/");
+    });
+
+    it("rejects control character and CRLF injection", () => {
+      expect(getSafeRedirectUrl("/cases\r\nSet-Cookie:bad=1")).toBe("/");
+      expect(getSafeRedirectUrl("/intel\0evil")).toBe("/");
+      expect(getSafeRedirectUrl("/cases\t")).toBe("/");
+    });
+
+    it("falls back gracefully for null, undefined, and empty string", () => {
+      expect(getSafeRedirectUrl(null)).toBe("/");
+      expect(getSafeRedirectUrl(undefined)).toBe("/");
+      expect(getSafeRedirectUrl("")).toBe("/");
+      expect(getSafeRedirectUrl("   ")).toBe("/");
+    });
+
+    it("uses custom fallback if provided and valid", () => {
+      expect(getSafeRedirectUrl("//evil.com", "/cases")).toBe("/cases");
+      expect(getSafeRedirectUrl(null, "/intel")).toBe("/intel");
+      expect(getSafeRedirectUrl("https://evil.com", "//bad-fallback")).toBe("/");
     });
   });
 });

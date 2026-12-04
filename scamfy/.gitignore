@@ -45,6 +45,7 @@ yarn-error.log*
 # Env files
 .env*
 !.env.example
+!.env.test.example
 
 # Typescript
 *.tsbuildinfo

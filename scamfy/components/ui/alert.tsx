@@ -15,7 +15,7 @@ export const alertVariants = cva(
         warning:
           "bg-amber-50/50 text-amber-900 border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900 [&>svg]:text-amber-600 dark:[&>svg]:text-amber-400",
         destructive:
-          "bg-destructive/10 text-destructive border-destructive/30 dark:border-destructive/40 [&>svg]:text-destructive",
+          "bg-red-50 text-red-900 border-red-200 dark:bg-red-950/40 dark:text-red-200 dark:border-red-900 [&>svg]:text-red-600 dark:[&>svg]:text-red-400",
         emergency:
           "bg-risk-critical-bg text-risk-critical-text border-risk-critical-border font-medium shadow-md [&>svg]:text-risk-critical-border",
       },
@@ -80,7 +80,7 @@ export const AlertDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm [&_p]:leading-relaxed text-muted-foreground", className)}
+    className={cn("text-sm [&_p]:leading-relaxed text-inherit opacity-90", className)}
     {...props}
   />
 ));

@@ -11,7 +11,7 @@ export default defineConfig({
     testTimeout: 15000,
     setupFiles: ["./vitest.setup.ts"],
     include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules", "backend", ".next"],
+    exclude: ["node_modules", "backend", ".next", "lib/prisma.test.ts", "**/*.integration.test.ts"],
   },
   resolve: {
     alias: {

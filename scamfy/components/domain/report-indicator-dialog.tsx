@@ -12,8 +12,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { IndicatorType } from "@prisma/client";
 import { validateIndicator } from "@/lib/indicators";
-import { AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ShieldAlert, LogIn } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { useAuth } from "@clerk/nextjs";
+import Link from "next/link";
 
 export interface ReportIndicatorDialogProps {
   open: boolean;
@@ -47,6 +49,7 @@ export function ReportIndicatorDialog({
   defaultIndicatorType = IndicatorType.UPI_ID,
   defaultIndicatorValue = "",
 }: ReportIndicatorDialogProps) {
+  const { isSignedIn, isLoaded } = useAuth();
   const [indicatorType, setIndicatorType] = React.useState<IndicatorType>(defaultIndicatorType);
   const [indicatorValue, setIndicatorValue] = React.useState(defaultIndicatorValue);
   const [category, setCategory] = React.useState(CATEGORIES[0]!.value);
@@ -147,6 +150,18 @@ export function ReportIndicatorDialog({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+            {isLoaded && !isSignedIn && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                <LogIn className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-foreground">Sign-in required to submit</p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Community threat reporting requires an account to maintain intelligence integrity (REP-01). You can review the form below or sign in directly.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-destructive flex items-start gap-2 text-xs">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -235,9 +250,18 @@ export function ReportIndicatorDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="default" disabled={isSubmitting}>
-                {isSubmitting ? "Submitting..." : "Submit Indicator"}
-              </Button>
+              {isLoaded && !isSignedIn ? (
+                <Button asChild variant="default" className="gap-1.5 font-bold">
+                  <Link href="/sign-in?redirect_url=/intel">
+                    <LogIn className="h-3.5 w-3.5" />
+                    Sign In to Report
+                  </Link>
+                </Button>
+              ) : (
+                <Button type="submit" variant="default" disabled={isSubmitting}>
+                  {isSubmitting ? "Submitting..." : "Submit Indicator"}
+                </Button>
+              )}
             </DialogFooter>
           </form>
         )}

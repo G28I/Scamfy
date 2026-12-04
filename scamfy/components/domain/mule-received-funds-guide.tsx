@@ -184,8 +184,8 @@ export function MuleReceivedFundsGuide({
                   isActive
                     ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                     : isCompleted
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                    : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
                 )}
               >
                 {isCompleted ? (
@@ -205,7 +205,7 @@ export function MuleReceivedFundsGuide({
         {/* STEP 1: IMMEDIATE FREEZE */}
         {currentStep === 1 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-rose-500 font-bold text-base">
+            <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-base">
               <Snowflake className="h-5 w-5" />
               <h3>Step 1: Immediate Fund Isolation & Freeze Protocol</h3>
             </div>
@@ -214,7 +214,7 @@ export function MuleReceivedFundsGuide({
               <p className="text-sm font-semibold text-foreground">
                 Do NOT touch, spend, or forward any part of the received money under any circumstances.
               </p>
-              <ul className="text-xs text-muted-foreground space-y-2 list-disc list-inside">
+              <ul className="text-xs text-rose-950 dark:text-rose-100 space-y-2 list-disc list-inside">
                 <li>
                   <strong className="text-foreground">Do NOT send money back:</strong> Even if the caller claims it was an accidental transfer, sending funds to a different UPI/account connects you to a money-laundering layering chain.
                 </li>
@@ -465,7 +465,7 @@ export function MuleReceivedFundsGuide({
                   <input
                     type="checkbox"
                     checked={Boolean(checkedItems[item.id])}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     className="h-4 w-4 rounded border-border text-primary focus:ring-primary mt-0.5"
                   />
                   <div className="space-y-0.5">

@@ -1,20 +1,38 @@
 import { SignIn } from "@clerk/nextjs";
 import { SiteHeader } from "@/components/shared/site-header";
 import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { getSafeRedirectUrl } from "@/lib/auth";
 
 export const metadata = {
   title: "Sign In — Scamfy",
-  description: "Sign in to your Scamfy account to access community threat reports, track scam checks, and manage case evidence.",
+  description:
+    "Sign in to your Scamfy account to contribute suspicious indicators to community threat intelligence.",
 };
+
+interface SignInPageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}
 
 /**
  * User sign-in page component powered by Clerk authentication.
+ * Enforces safe-return-URL validation against open redirects.
  *
+ * @param props - Next.js page props containing query searchParams
  * @returns React JSX element rendering the sign-in view
  */
-export default function SignInPage() {
+export default async function SignInPage(props: SignInPageProps) {
+  const searchParams = await props.searchParams;
+  const rawRedirect =
+    typeof searchParams.redirect_url === "string"
+      ? searchParams.redirect_url
+      : typeof searchParams.fallback_redirect_url === "string"
+      ? searchParams.fallback_redirect_url
+      : null;
+  const safeRedirect = getSafeRedirectUrl(rawRedirect, "/");
+
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
+    <div className="min-h-screen flex flex-col bg-background text-foreground selection:bg-primary/20">
       <SiteHeader />
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
         <div className="w-full max-w-md space-y-6 text-center">
@@ -22,19 +40,33 @@ export default function SignInPage() {
             <ShieldCheck className="h-4 w-4" />
             <span>Secure Authentication Boundary</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Sign in to <span className="text-primary">Scamfy</span>
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Access threat intelligence, submit verified reports, and protect your digital footprint.
-          </p>
+
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+              Keep your next steps in one place
+            </h1>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-sm mx-auto">
+              Create an account to contribute suspicious indicators to Scamfy&apos;s community threat intelligence. Continue using basic scam checks without an account.
+            </p>
+          </div>
+
           <div className="flex justify-center pt-2">
             <SignIn
               routing="path"
               path="/sign-in"
-              signUpUrl="/sign-up"
-              fallbackRedirectUrl="/"
+              signUpUrl={`/sign-up${safeRedirect !== "/" ? `?redirect_url=${encodeURIComponent(safeRedirect)}` : ""}`}
+              forceRedirectUrl={safeRedirect}
+              fallbackRedirectUrl={safeRedirect}
             />
+          </div>
+
+          <div className="pt-2">
+            <Link
+              href="/"
+              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 transition-colors"
+            >
+              Continue using basic scam checks without an account
+            </Link>
           </div>
         </div>
       </main>

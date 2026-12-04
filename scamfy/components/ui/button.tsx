@@ -11,7 +11,7 @@ export const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground shadow hover:bg-primary/90 active:scale-[0.99]",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 active:scale-[0.99]",
+          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 active:scale-[0.99] dark:bg-red-600 dark:hover:bg-red-600/90",
         outline:
           "border border-border bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground active:scale-[0.99]",
         secondary:

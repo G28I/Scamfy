@@ -15,5 +15,5 @@ vi.mock("@clerk/nextjs", () => ({
   SignIn: () => React.createElement("div", { "data-testid": "clerk-sign-in" }, "SignIn"),
   SignUp: () => React.createElement("div", { "data-testid": "clerk-sign-up" }, "SignUp"),
   useUser: () => ({ isSignedIn: false, user: null }),
-  useAuth: () => ({ isSignedIn: false, userId: null }),
+  useAuth: () => ({ isSignedIn: false, userId: null, isLoaded: true }),
 }));

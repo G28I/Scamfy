@@ -33,6 +33,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 
 import { RiskBadge, type RiskLevel } from "@/components/domain/risk-badge";
 import { UrgencyBanner } from "@/components/domain/urgency-banner";
+import { RapidResponseModal, RapidResponseBanner } from "@/components/domain/rapid-response-modal";
+import { OfficialReportingGateway } from "@/components/domain/official-reporting-gateway";
+import { ComplaintPayloadModal } from "@/components/domain/complaint-payload-modal";
+import { ReportingHandoffDrawer } from "@/components/domain/reporting-handoff-drawer";
+import { OFFICIAL_CHANNELS, type OfficialChannelId } from "@/lib/official-channels";
 import { IndicatorTag } from "@/components/domain/indicator-tag";
 import { ConfidenceMeter } from "@/components/domain/confidence-meter";
 import { TimelineItem } from "@/components/domain/timeline-item";
@@ -43,6 +48,29 @@ export default function DesignSystemPage() {
   const [isDark, setIsDark] = React.useState(true);
   const [feedbackState, setFeedbackState] = React.useState<"idle" | "loading" | "empty" | "error" | "partial">("idle");
   const [loadingMode, setLoadingMode] = React.useState<"spinner" | "skeleton">("spinner");
+  const [isRapidResponseOpen, setIsRapidResponseOpen] = React.useState(false);
+  const [isComplaintModalOpen, setIsComplaintModalOpen] = React.useState(false);
+  const [isHandoffDrawerOpen, setIsHandoffDrawerOpen] = React.useState(false);
+  const [handoffChannelId, setHandoffChannelId] = React.useState<OfficialChannelId>("CYBERCRIME_1930");
+
+  const sampleComplaintInput = React.useMemo(() => ({
+    incidentDate: "2026-10-10",
+    incidentTime: "14:30 IST",
+    estimatedLossInr: 50000,
+    paymentMode: "UPI",
+    transactionUtr: "UTR987654321098",
+    bankName: "HDFC Bank",
+    platformUsed: "Telegram",
+    victimStatement: "Suspect contacted me offering commission on hotel reviews. Transferred 50000 INR to merchant UPI.",
+    targetChannelId: "CYBERCRIME_1930" as const,
+    suspectIdentifiers: [
+      {
+        type: "UPI VPA",
+        value: "suspect.vpa@ybl",
+        provenance: "EXTRACTED_BY_SCAN" as const,
+      },
+    ],
+  }), []);
 
   const toggleDarkMode = () => {
     setIsDark((prev) => !prev);
@@ -106,6 +134,86 @@ export default function DesignSystemPage() {
             actionLabel="View Golden-Hour Checklist"
             onActionClick={() => alert("Checklist opened (Presentation only)")}
           />
+
+          <div className="pt-2">
+            <h3 className="text-sm font-semibold text-foreground mb-2">
+              Phase 10 Task 2: Rapid-Response Financial Fraud Protocol (OFF-02, UX-02, UX-03)
+            </h3>
+            <RapidResponseBanner
+              onOpenModal={() => setIsRapidResponseOpen(true)}
+              elapsedHours={2}
+            />
+            <RapidResponseModal
+              isOpen={isRapidResponseOpen}
+              onOpenChange={setIsRapidResponseOpen}
+              transactionUtr="UTR789234120954"
+              elapsedHours={2}
+              financialLossAmount={25000}
+              bankName="HDFC Bank"
+            />
+          </div>
+
+          <div className="pt-6 border-t border-border/60">
+            <h3 className="text-sm font-semibold text-foreground mb-4">
+              Phase 10 Task 4: Factual Complaint Payload Builder & Evidence Export (OFF-04, UX-01, UX-04)
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                onClick={() => setIsComplaintModalOpen(true)}
+                className="text-xs"
+              >
+                Inspect Factual Complaint Narrative &amp; Export Dossier
+              </Button>
+            </div>
+            <ComplaintPayloadModal
+              isOpen={isComplaintModalOpen}
+              onOpenChange={setIsComplaintModalOpen}
+              payloadInput={sampleComplaintInput}
+              officialChannel={OFFICIAL_CHANNELS.CYBERCRIME_1930}
+            />
+          </div>
+
+          <div className="pt-6 border-t border-border/60">
+            <h3 className="text-sm font-semibold text-foreground mb-4">
+              Phase 10 Task 5: Hybrid Submission Drawer &amp; Verified Deep Links (OFF-04, OFF-05, OOS-05)
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="default"
+                onClick={() => {
+                  setHandoffChannelId("CYBERCRIME_1930");
+                  setIsHandoffDrawerOpen(true);
+                }}
+                className="text-xs"
+              >
+                Open 1930 Submission Handoff Drawer
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setHandoffChannelId("BANK_FRAUD_DESK");
+                  setIsHandoffDrawerOpen(true);
+                }}
+                className="text-xs"
+              >
+                Open Bank Desk Handoff (No Generic URL)
+              </Button>
+            </div>
+            <ReportingHandoffDrawer
+              isOpen={isHandoffDrawerOpen}
+              onOpenChange={setIsHandoffDrawerOpen}
+              channel={OFFICIAL_CHANNELS[handoffChannelId]}
+              payloadInput={sampleComplaintInput}
+            />
+          </div>
+
+          <div className="pt-6 border-t border-border/60">
+            <h3 className="text-sm font-semibold text-foreground mb-4">
+              Phase 10 Task 3: Official Reporting Gateway Directory UI (OFF-01, OFF-03, UX-01)
+            </h3>
+            <OfficialReportingGateway />
+          </div>
         </section>
 
         {/* Section 2: Scamfy 5 Risk Tiers */}
