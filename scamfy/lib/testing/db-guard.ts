@@ -28,6 +28,8 @@ export interface DbLockAcquireRow {
 }
 
 export interface DbLockVerifyRow {
+  readonly current_database: string;
+  readonly current_user: string;
   readonly pid: number;
   readonly still_holds_lock: boolean;
 }
@@ -334,6 +336,23 @@ export async function verifyTestDatabaseClient<TClient extends GuardQueryableCli
 }
 
 /**
+ * Rejects environment mutations that invalidate a client's previously verified connection metadata.
+ */
+function assertEnvMatchesVerifiedState(state: VerifiedClientState, env: DbGuardEnv): void {
+  const currentEnv = validateTestDatabaseEnv(env);
+  if (
+    currentEnv.testUrl !== state.testUrl ||
+    currentEnv.expectedDbName !== state.database ||
+    currentEnv.expectedRole !== state.role ||
+    currentEnv.expectedSentinel !== state.sentinel
+  ) {
+    throw new Error(
+      "DB Guard Blocked: Environment configuration changed after test client verification."
+    );
+  }
+}
+
+/**
  * Acquires a session-level PostgreSQL advisory lock on a dedicated single-connection
  * Prisma client (`connection_limit=1`) and pins its `pg_backend_pid()` to `testClient`.
  */
@@ -348,6 +367,18 @@ export async function acquireIntegrationTestLock(
     await verifyTestDatabaseClient(testClient, env);
   }
 
+  const existingState = verifiedTestClients.get(testClient);
+  if (!existingState) {
+    throw new Error("DB Guard Blocked: Test client verification state missing.");
+  }
+  assertEnvMatchesVerifiedState(existingState, env);
+
+  if (existingState.lockClient) {
+    throw new Error(
+      "DB Guard Blocked: Integration test advisory lock is already active on this client."
+    );
+  }
+
   const lockClient: GuardQueryableClient =
     injectedLockClient ??
     (new PrismaClient({
@@ -358,7 +389,16 @@ export async function acquireIntegrationTestLock(
   const ownsLockClient = !injectedLockClient;
 
   try {
-    await queryAndValidateLiveIdentity(lockClient, env);
+    const lockValidation = await queryAndValidateLiveIdentity(lockClient, env);
+    if (
+      lockValidation.identity.current_database !== existingState.database ||
+      lockValidation.identity.current_user !== existingState.role ||
+      lockValidation.sentinel !== existingState.sentinel
+    ) {
+      throw new Error(
+        "DB Guard Blocked: Advisory lock client identity does not match verified test client."
+      );
+    }
 
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -435,6 +475,9 @@ export async function assertVerifiedTestClient(
     );
   }
 
+  // 0. Reject environment mutations since initial verification
+  assertEnvMatchesVerifiedState(state, env);
+
   // 1. Live identity, role, network, and sentinel verification on testClient
   await queryAndValidateLiveIdentity(testClient, env);
 
@@ -448,16 +491,32 @@ export async function assertVerifiedTestClient(
   let lockRows: DbLockVerifyRow[];
   try {
     lockRows = await state.lockClient.$queryRawUnsafe<DbLockVerifyRow[]>(
-      `SELECT pg_backend_pid() AS pid, EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = ${INTEGRATION_ADVISORY_LOCK_KEY} AND granted = true) AS still_holds_lock;`
+      `SELECT current_database() AS current_database, current_user AS current_user, pg_backend_pid() AS pid, EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = ${INTEGRATION_ADVISORY_LOCK_KEY} AND granted = true) AS still_holds_lock;`
     );
   } catch (err) {
+    if (state.ownsLockClient && state.lockClient.$disconnect) {
+      await state.lockClient.$disconnect().catch(() => undefined);
+    }
+    state.lockClient = undefined;
+    state.lockedBackendPid = undefined;
     throw new Error(
       `DB Guard Blocked: Advisory lock connection lost (${sanitizeErrorMessage(err)}).`
     );
   }
 
   const lockRow = lockRows[0];
-  if (!lockRow || lockRow.pid !== state.lockedBackendPid || lockRow.still_holds_lock !== true) {
+  if (
+    !lockRow ||
+    lockRow.current_database !== state.database ||
+    lockRow.current_user !== state.role ||
+    lockRow.pid !== state.lockedBackendPid ||
+    lockRow.still_holds_lock !== true
+  ) {
+    if (state.ownsLockClient && state.lockClient.$disconnect) {
+      await state.lockClient.$disconnect().catch(() => undefined);
+    }
+    state.lockClient = undefined;
+    state.lockedBackendPid = undefined;
     throw new Error(
       "DB Guard Blocked: Physical PostgreSQL advisory lock ownership was lost or reconnected."
     );

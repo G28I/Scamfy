@@ -174,7 +174,7 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
     );
   });
 
-  it("acquires physical advisory lock, verifies live ownership, and aborts on PID change or connection loss", async () => {
+  it("acquires physical advisory lock, verifies live ownership, and aborts on PID change, env mutation, or connection loss", async () => {
     const { client } = createMockClient();
     let currentPid = 4242;
     let stillHolds = true;
@@ -182,6 +182,10 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
 
     const lockClient: GuardQueryableClient = {
       $queryRawUnsafe: vi.fn(async <T = unknown>(query: string): Promise<T> => {
+        if (query.includes("pg_locks")) {
+          if (throwOnLockVerify) throw new Error("Connection terminated unexpectedly");
+          return [{ current_database: "scamfy_integration_test", current_user: "scamfy_test_role", pid: currentPid, still_holds_lock: stillHolds }] as T;
+        }
         if (query.includes("current_database()")) {
           return [{ current_database: "scamfy_integration_test", current_user: "scamfy_test_role", server_addr: "127.0.0.1/32" }] as T;
         }
@@ -190,10 +194,6 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
         }
         if (query.includes("pg_try_advisory_lock")) {
           return [{ pid: currentPid, locked: true }] as T;
-        }
-        if (query.includes("pg_locks")) {
-          if (throwOnLockVerify) throw new Error("Connection terminated unexpectedly");
-          return [{ pid: currentPid, still_holds_lock: stillHolds }] as T;
         }
         if (query.includes("pg_advisory_unlock")) {
           return [] as T;
@@ -209,23 +209,40 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
     await acquireIntegrationTestLock(client, validEnv, 500, lockClient);
     await expect(assertVerifiedTestClient(client, validEnv)).resolves.toBeUndefined();
 
-    // Simulate physical connection reconnect (new backend PID)
+    // Reject environment mutations that invalidate previously verified connection metadata
+    await expect(
+      assertVerifiedTestClient(client, {
+        ...validEnv,
+        SCAMFY_TEST_DB_SENTINEL: "different-sentinel",
+      })
+    ).rejects.toThrow(/Environment configuration changed/i);
+
+    // Simulate physical connection reconnect (new backend PID) -> clears stale lock state
     currentPid = 9999;
     await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
       /lock ownership was lost or reconnected/i
     );
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
+      /requires an active integration test advisory lock/i
+    );
 
-    // Restore PID but simulate lock lost
+    // Re-acquire with restored PID and verify lock loss clears lock state
     currentPid = 4242;
+    await acquireIntegrationTestLock(client, validEnv, 500, lockClient);
     stillHolds = false;
     await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
       /lock ownership was lost or reconnected/i
     );
 
-    // Simulate lock connection drop
+    // Re-acquire and simulate lock connection drop -> clears stale lock metadata
+    stillHolds = true;
+    await acquireIntegrationTestLock(client, validEnv, 500, lockClient);
     throwOnLockVerify = true;
     await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
       /Advisory lock connection lost/i
+    );
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
+      /requires an active integration test advisory lock/i
     );
 
     await releaseIntegrationTestLock(client);

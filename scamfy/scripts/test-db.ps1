@@ -252,24 +252,9 @@ switch ($Action) {
 
     Push-Location $scamfyRoot
     try {
-      node $verifyScript
+      node $verifyScript --run-migrate
       if ($LASTEXITCODE -ne 0) {
-        throw "Migration blocked: verify-test-db.cjs failed live database identity/role/sentinel verification."
-      }
-
-      $prevDbUrl = $env:DATABASE_URL
-      try {
-        $env:DATABASE_URL = $env:TEST_DATABASE_URL
-        npx prisma migrate deploy
-        if ($LASTEXITCODE -ne 0) { throw "prisma migrate deploy failed." }
-      }
-      finally {
-        if ($null -eq $prevDbUrl) {
-          Remove-Item Env:\DATABASE_URL -ErrorAction SilentlyContinue
-        }
-        else {
-          $env:DATABASE_URL = $prevDbUrl
-        }
+        throw "Migration blocked or failed: verify-test-db.cjs --run-migrate exited with code $LASTEXITCODE."
       }
     }
     finally {
