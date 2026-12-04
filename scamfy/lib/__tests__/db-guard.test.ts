@@ -3,6 +3,9 @@ import {
   validateTestDatabaseEnv,
   verifyTestDatabaseClient,
   assertVerifiedTestClient,
+  acquireIntegrationTestLock,
+  releaseIntegrationTestLock,
+  withSingleConnectionLimit,
   type DbGuardEnv,
   type GuardQueryableClient,
 } from "@/lib/testing/db-guard";
@@ -113,7 +116,7 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
       /does not match expected 'scamfy_integration_test'/i
     );
     expect(calls.some((q) => /TRUNCATE|DELETE/i.test(q))).toBe(false);
-    expect(() => assertVerifiedTestClient(client)).toThrow(/unverified or mismatched/i);
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(/unverified or mismatched/i);
   });
 
   it("rejects incorrect connected database role", async () => {
@@ -157,25 +160,87 @@ describe("Fail-Closed Database Safety Guard (Stage 1A)", () => {
     );
   });
 
-  it("rejects database client mismatch when an unverified client is passed to assertVerifiedTestClient", async () => {
+  it("rejects database client mismatch and missing lock ownership in assertVerifiedTestClient", async () => {
     const { client: verified } = createMockClient();
     const { client: unverifiedOther } = createMockClient();
 
     await verifyTestDatabaseClient(verified, validEnv);
-    expect(() => assertVerifiedTestClient(verified, validEnv)).not.toThrow();
-    expect(() => assertVerifiedTestClient(unverifiedOther, validEnv)).toThrow(
+    // Without active advisory lock, destructive fixture cleanup must be rejected
+    await expect(assertVerifiedTestClient(verified, validEnv)).rejects.toThrow(
+      /requires an active integration test advisory lock/i
+    );
+    await expect(assertVerifiedTestClient(unverifiedOther, validEnv)).rejects.toThrow(
       /unverified or mismatched/i
     );
   });
 
-  it("accepts valid isolated local test configuration and registers verified client", async () => {
-    const { client, calls } = createMockClient();
-    const result = await verifyTestDatabaseClient(client, validEnv);
+  it("acquires physical advisory lock, verifies live ownership, and aborts on PID change or connection loss", async () => {
+    const { client } = createMockClient();
+    let currentPid = 4242;
+    let stillHolds = true;
+    let throwOnLockVerify = false;
 
+    const lockClient: GuardQueryableClient = {
+      $queryRawUnsafe: vi.fn(async <T = unknown>(query: string): Promise<T> => {
+        if (query.includes("current_database()")) {
+          return [{ current_database: "scamfy_integration_test", current_user: "scamfy_test_role", server_addr: "127.0.0.1/32" }] as T;
+        }
+        if (query.includes("_scamfy_test_instance_sentinel")) {
+          return [{ sentinel_token: "scamfy-isolated-pg17-test-v1" }] as T;
+        }
+        if (query.includes("pg_try_advisory_lock")) {
+          return [{ pid: currentPid, locked: true }] as T;
+        }
+        if (query.includes("pg_locks")) {
+          if (throwOnLockVerify) throw new Error("Connection terminated unexpectedly");
+          return [{ pid: currentPid, still_holds_lock: stillHolds }] as T;
+        }
+        if (query.includes("pg_advisory_unlock")) {
+          return [] as T;
+        }
+        throw new Error(`Unexpected lock query: ${query}`);
+      }) as unknown as GuardQueryableClient["$queryRawUnsafe"],
+    };
+
+    const result = await verifyTestDatabaseClient(client, validEnv);
     expect(result.database).toBe("scamfy_integration_test");
-    expect(result.role).toBe("scamfy_test_role");
     expect(result.port).toBe(55432);
-    expect(calls.length).toBe(2);
-    expect(() => assertVerifiedTestClient(client, validEnv)).not.toThrow();
+
+    await acquireIntegrationTestLock(client, validEnv, 500, lockClient);
+    await expect(assertVerifiedTestClient(client, validEnv)).resolves.toBeUndefined();
+
+    // Simulate physical connection reconnect (new backend PID)
+    currentPid = 9999;
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
+      /lock ownership was lost or reconnected/i
+    );
+
+    // Restore PID but simulate lock lost
+    currentPid = 4242;
+    stillHolds = false;
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
+      /lock ownership was lost or reconnected/i
+    );
+
+    // Simulate lock connection drop
+    throwOnLockVerify = true;
+    await expect(assertVerifiedTestClient(client, validEnv)).rejects.toThrow(
+      /Advisory lock connection lost/i
+    );
+
+    await releaseIntegrationTestLock(client);
+  });
+
+  it("redacts database URLs/credentials from raw error messages and pins single connection limit", async () => {
+    const { client } = createMockClient({
+      throwOnIdentity: new Error("Failed connecting to postgresql://scamfy_test_role:super_secret@127.0.0.1:55432/db"),
+    });
+    await expect(verifyTestDatabaseClient(client, validEnv)).rejects.toThrow(
+      /postgresql:\/\/<REDACTED>/i
+    );
+    await expect(verifyTestDatabaseClient(client, validEnv)).rejects.not.toThrow(/super_secret/);
+
+    const pinned = withSingleConnectionLimit(validEnv.TEST_DATABASE_URL!);
+    expect(pinned).toContain("connection_limit=1");
   });
 });

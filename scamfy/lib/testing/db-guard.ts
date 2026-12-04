@@ -9,6 +9,7 @@ export interface DbGuardEnv {
   readonly SCAMFY_TEST_DB_ROLE?: string;
   readonly SCAMFY_TEST_DB_SENTINEL?: string;
   readonly SCAMFY_AUTHORIZED_TEST_DB_HOSTS?: string;
+  readonly SCAMFY_ALLOW_DOCKER_BRIDGE_ADDR?: string;
 }
 
 export interface DbIdentityRow {
@@ -19,6 +20,16 @@ export interface DbIdentityRow {
 
 export interface DbSentinelRow {
   readonly sentinel_token: string;
+}
+
+export interface DbLockAcquireRow {
+  readonly pid: number;
+  readonly locked: boolean;
+}
+
+export interface DbLockVerifyRow {
+  readonly pid: number;
+  readonly still_holds_lock: boolean;
 }
 
 export interface GuardQueryableClient {
@@ -35,17 +46,20 @@ export interface VerifiedTestDbResult<TClient extends GuardQueryableClient = Gua
   readonly port: number;
 }
 
-interface VerifiedClientMetadata {
+interface VerifiedClientState {
   readonly testUrl: string;
   readonly database: string;
   readonly role: string;
   readonly sentinel: string;
+  lockClient?: GuardQueryableClient;
+  lockedBackendPid?: number;
+  ownsLockClient?: boolean;
 }
 
 const DEFAULT_TEST_DB_NAME = "scamfy_integration_test";
 const DEFAULT_TEST_DB_ROLE = "scamfy_test_role";
 const DEFAULT_TEST_DB_SENTINEL = "scamfy-isolated-pg17-test-v1";
-const INTEGRATION_ADVISORY_LOCK_KEY = 847291042;
+export const INTEGRATION_ADVISORY_LOCK_KEY = 847291042;
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const FORBIDDEN_REMOTE_HOST_SUFFIXES = [
@@ -57,8 +71,25 @@ const FORBIDDEN_REMOTE_HOST_SUFFIXES = [
   ".railway.app",
 ];
 
-// WeakMap binding verified Prisma client instances to their verified destination metadata.
-const verifiedTestClients = new WeakMap<object, VerifiedClientMetadata>();
+// WeakMap binding verified Prisma client instances to their live verification & lock state.
+const verifiedTestClients = new WeakMap<object, VerifiedClientState>();
+
+/**
+ * Redacts any PostgreSQL credentials or URLs from raw error messages before rethrowing.
+ */
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "Unknown database error";
+  return raw.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgresql://<REDACTED>");
+}
+
+/**
+ * Returns a copy of a PostgreSQL URL pinned to connection_limit=1 for dedicated physical lock ownership.
+ */
+export function withSingleConnectionLimit(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  url.searchParams.set("connection_limit", "1");
+  return url.toString();
+}
 
 /**
  * Checks whether an IPv4/IPv6 server address returned by inet_server_addr()
@@ -66,7 +97,6 @@ const verifiedTestClients = new WeakMap<object, VerifiedClientMetadata>();
  */
 function isSafeServerAddr(addr: string | null, allowPrivateDockerAddr: boolean): boolean {
   if (addr === null) {
-    // Local Unix-domain socket connections return NULL for inet_server_addr()
     return true;
   }
   const ip = addr.split("/")[0]?.trim() ?? "";
@@ -76,7 +106,6 @@ function isSafeServerAddr(addr: string | null, allowPrivateDockerAddr: boolean):
   if (!allowPrivateDockerAddr) {
     return false;
   }
-  // RFC1918 private ranges for isolated Docker bridge networks
   if (ip.startsWith("10.") || ip.startsWith("192.168.")) {
     return true;
   }
@@ -150,8 +179,9 @@ export function validateTestDatabaseEnv(env: DbGuardEnv = process.env): {
   );
 
   const isLoopback = LOOPBACK_HOSTS.has(testHost);
-  const isDockerAuthorizedHost = authorizedExtraHosts.has(testHost);
-  if (!isLoopback && !isDockerAuthorizedHost) {
+  const isDockerAuthorizedHost =
+    authorizedExtraHosts.has(testHost) || env.SCAMFY_ALLOW_DOCKER_BRIDGE_ADDR === "true";
+  if (!isLoopback && !authorizedExtraHosts.has(testHost)) {
     throw new Error(
       `DB Guard Blocked: TEST_DATABASE_URL host '${testHost}' is not an authorized local or test container host.`
     );
@@ -201,13 +231,17 @@ export function validateTestDatabaseEnv(env: DbGuardEnv = process.env): {
 }
 
 /**
- * Verifies live database identity, role, network locality, and provisioned sentinel
- * against an explicit client instance, registering it in verifiedTestClients on success.
+ * Executes live identity, role, network locality, and sentinel checks on the given client.
  */
-export async function verifyTestDatabaseClient<TClient extends GuardQueryableClient>(
-  client: TClient,
-  env: DbGuardEnv = process.env
-): Promise<VerifiedTestDbResult<TClient>> {
+async function queryAndValidateLiveIdentity(
+  client: GuardQueryableClient,
+  env: DbGuardEnv
+): Promise<{
+  readonly testUrl: string;
+  readonly parsedTestUrl: URL;
+  readonly identity: DbIdentityRow;
+  readonly sentinel: string;
+}> {
   const {
     testUrl,
     parsedTestUrl,
@@ -223,8 +257,7 @@ export async function verifyTestDatabaseClient<TClient extends GuardQueryableCli
       "SELECT current_database() AS current_database, current_user AS current_user, inet_server_addr()::text AS server_addr;"
     );
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown connection failure";
-    throw new Error(`DB Guard Blocked: Failed to query database identity (${msg}).`);
+    throw new Error(`DB Guard Blocked: Failed to query database identity (${sanitizeErrorMessage(err)}).`);
   }
 
   const identity = identityRows[0];
@@ -268,7 +301,22 @@ export async function verifyTestDatabaseClient<TClient extends GuardQueryableCli
     );
   }
 
+  return { testUrl, parsedTestUrl, identity, sentinel };
+}
+
+/**
+ * Verifies live database identity, role, network locality, and provisioned sentinel
+ * against an explicit client instance, preserving any attached lock state.
+ */
+export async function verifyTestDatabaseClient<TClient extends GuardQueryableClient>(
+  client: TClient,
+  env: DbGuardEnv = process.env
+): Promise<VerifiedTestDbResult<TClient>> {
+  const { testUrl, parsedTestUrl, identity, sentinel } = await queryAndValidateLiveIdentity(client, env);
+  const existing = verifiedTestClients.get(client);
+
   verifiedTestClients.set(client, {
+    ...existing,
     testUrl,
     database: identity.current_database,
     role: identity.current_user,
@@ -286,68 +334,139 @@ export async function verifyTestDatabaseClient<TClient extends GuardQueryableCli
 }
 
 /**
- * Enforces that a client passed to destructive test cleanup has been verified by verifyTestDatabaseClient(),
- * AND matches the current authorized test environment metadata.
+ * Acquires a session-level PostgreSQL advisory lock on a dedicated single-connection
+ * Prisma client (`connection_limit=1`) and pins its `pg_backend_pid()` to `testClient`.
  */
-export function assertVerifiedTestClient(
-  client: object | null | undefined,
+export async function acquireIntegrationTestLock(
+  testClient: GuardQueryableClient,
+  env: DbGuardEnv = process.env,
+  timeoutMs = 15000,
+  injectedLockClient?: GuardQueryableClient
+): Promise<void> {
+  const { testUrl } = validateTestDatabaseEnv(env);
+  if (!verifiedTestClients.has(testClient)) {
+    await verifyTestDatabaseClient(testClient, env);
+  }
+
+  const lockClient: GuardQueryableClient =
+    injectedLockClient ??
+    (new PrismaClient({
+      datasources: { db: { url: withSingleConnectionLimit(testUrl) } },
+      log: ["error"],
+    }) as unknown as GuardQueryableClient);
+
+  const ownsLockClient = !injectedLockClient;
+
+  try {
+    await queryAndValidateLiveIdentity(lockClient, env);
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      let rows: DbLockAcquireRow[];
+      try {
+        rows = await lockClient.$queryRawUnsafe<DbLockAcquireRow[]>(
+          `SELECT pg_backend_pid() AS pid, pg_try_advisory_lock(${INTEGRATION_ADVISORY_LOCK_KEY}) AS locked;`
+        );
+      } catch (err) {
+        throw new Error(`DB Guard Blocked: Advisory lock query failed (${sanitizeErrorMessage(err)}).`);
+      }
+
+      const row = rows[0];
+      if (row?.locked === true && typeof row.pid === "number") {
+        const state = verifiedTestClients.get(testClient);
+        if (!state) {
+          throw new Error("DB Guard Blocked: Test client verification state lost.");
+        }
+        state.lockClient = lockClient;
+        state.lockedBackendPid = row.pid;
+        state.ownsLockClient = ownsLockClient;
+        return;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    throw new Error(
+      "DB Guard Blocked: Timed out waiting for cross-process PostgreSQL integration test advisory lock."
+    );
+  } catch (err) {
+    if (ownsLockClient && lockClient.$disconnect) {
+      await lockClient.$disconnect().catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Releases the dedicated physical-connection PostgreSQL advisory lock and disconnects
+ * the lock client cleanly.
+ */
+export async function releaseIntegrationTestLock(testClient: GuardQueryableClient | null | undefined): Promise<void> {
+  if (!testClient) return;
+  const state = verifiedTestClients.get(testClient);
+  const lockClient = state?.lockClient;
+  if (!lockClient) return;
+
+  try {
+    await lockClient
+      .$queryRawUnsafe(`SELECT pg_advisory_unlock(${INTEGRATION_ADVISORY_LOCK_KEY});`)
+      .catch(() => undefined);
+  } finally {
+    if (state.ownsLockClient && lockClient.$disconnect) {
+      await lockClient.$disconnect().catch(() => undefined);
+    }
+    state.lockClient = undefined;
+    state.lockedBackendPid = undefined;
+  }
+}
+
+/**
+ * Re-verifies LIVE database identity, role, sentinel, AND physical advisory lock ownership
+ * (`pg_backend_pid()` + `pg_locks`) right before destructive fixture operations execute.
+ */
+export async function assertVerifiedTestClient(
+  testClient: GuardQueryableClient | null | undefined,
   env: DbGuardEnv = process.env
-): void {
-  const meta = client ? verifiedTestClients.get(client) : undefined;
-  if (!client || !meta) {
+): Promise<void> {
+  const state = testClient ? verifiedTestClients.get(testClient) : undefined;
+  if (!testClient || !state) {
     throw new Error(
       "DB Guard Blocked: Attempted destructive test operation with an unverified or mismatched Prisma client."
     );
   }
-  const current = validateTestDatabaseEnv(env);
-  if (
-    meta.testUrl !== current.testUrl ||
-    meta.database !== current.expectedDbName ||
-    meta.role !== current.expectedRole ||
-    meta.sentinel !== current.expectedSentinel
-  ) {
+
+  // 1. Live identity, role, network, and sentinel verification on testClient
+  await queryAndValidateLiveIdentity(testClient, env);
+
+  // 2. Live physical lock ownership verification on dedicated lockClient
+  if (!state.lockClient || typeof state.lockedBackendPid !== "number") {
     throw new Error(
-      "DB Guard Blocked: Verified client metadata no longer matches current isolated test environment."
+      "DB Guard Blocked: Destructive fixture cleanup requires an active integration test advisory lock."
     );
   }
-}
 
-/**
- * Acquires a session-level PostgreSQL advisory lock to prevent concurrent integration test
- * processes from truncating shared fixtures simultaneously.
- */
-export async function acquireIntegrationTestLock(
-  client: GuardQueryableClient,
-  timeoutMs = 15000
-): Promise<void> {
-  assertVerifiedTestClient(client);
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const rows = await client.$queryRawUnsafe<{ locked: boolean }[]>(
-      `SELECT pg_try_advisory_lock(${INTEGRATION_ADVISORY_LOCK_KEY}) AS locked;`
+  let lockRows: DbLockVerifyRow[];
+  try {
+    lockRows = await state.lockClient.$queryRawUnsafe<DbLockVerifyRow[]>(
+      `SELECT pg_backend_pid() AS pid, EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = ${INTEGRATION_ADVISORY_LOCK_KEY} AND granted = true) AS still_holds_lock;`
     );
-    if (rows[0]?.locked === true) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  } catch (err) {
+    throw new Error(
+      `DB Guard Blocked: Advisory lock connection lost (${sanitizeErrorMessage(err)}).`
+    );
   }
-  throw new Error(
-    "DB Guard Blocked: Timed out waiting for cross-process PostgreSQL integration test advisory lock."
-  );
-}
 
-/**
- * Releases the session-level PostgreSQL advisory lock acquired by acquireIntegrationTestLock().
- */
-export async function releaseIntegrationTestLock(client: GuardQueryableClient): Promise<void> {
-  await client.$queryRawUnsafe(
-    `SELECT pg_advisory_unlock(${INTEGRATION_ADVISORY_LOCK_KEY});`
-  ).catch(() => undefined);
+  const lockRow = lockRows[0];
+  if (!lockRow || lockRow.pid !== state.lockedBackendPid || lockRow.still_holds_lock !== true) {
+    throw new Error(
+      "DB Guard Blocked: Physical PostgreSQL advisory lock ownership was lost or reconnected."
+    );
+  }
 }
 
 /**
  * Creates a PrismaClient bound strictly to TEST_DATABASE_URL (never DATABASE_URL),
- * applies the SEC-06 AuditEvent append-only guard, and verifies DB identity before returning.
+ * applies the SEC-06 AuditEvent append-only guard, and verifies live DB identity before returning.
  */
 export async function createVerifiedTestPrismaClient(env: DbGuardEnv = process.env) {
   const { testUrl } = validateTestDatabaseEnv(env);

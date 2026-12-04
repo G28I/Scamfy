@@ -764,5 +764,56 @@ describe("ReportingHandoffDrawer Component (Task 5 — OFF-04, OFF-05, OOS-05)",
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
+
+    it("ignores late clipboard resolution and rejection after unmount without warnings", async () => {
+      let resolveCopy!: () => void;
+      let rejectDossier!: (err: Error) => void;
+      const writeTextMock = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveCopy = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              rejectDossier = reject;
+            })
+        );
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+        writable: true,
+      });
+
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const { unmount } = render(
+          <ReportingHandoffDrawer
+            isOpen={true}
+            onOpenChange={vi.fn()}
+            channel={OFFICIAL_CHANNELS.CYBERCRIME_1930}
+            payloadInput={samplePayloadInput}
+          />
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Copy Transaction Ref / UTR to clipboard" }));
+        fireEvent.click(screen.getByRole("button", { name: "Copy entire factual narrative to clipboard" }));
+
+        unmount();
+
+        await act(async () => {
+          resolveCopy();
+          rejectDossier(new Error("unmounted reject"));
+          await Promise.resolve();
+        });
+
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 });

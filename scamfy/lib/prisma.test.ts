@@ -18,7 +18,7 @@ describe('Prisma PostgreSQL Schema & Domain Integration Tests', () => {
   });
 
   beforeEach(async () => {
-    assertVerifiedTestClient(prisma);
+    await assertVerifiedTestClient(prisma as unknown as GuardQueryableClient);
     // Clean tables in reverse dependency order before each test
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "audit_events" CASCADE;');
     await prisma.caseSupportGrant.deleteMany();
@@ -305,7 +305,7 @@ describe('Prisma PostgreSQL Schema & Domain Integration Tests', () => {
   });
 
   it('enforces sentinel table immutability and least-privilege isolation for test role', async () => {
-    assertVerifiedTestClient(prisma);
+    await assertVerifiedTestClient(prisma as unknown as GuardQueryableClient);
 
     await expect(
       prisma.$executeRawUnsafe(`UPDATE scamfy_test_meta._scamfy_test_instance_sentinel SET sentinel_token = 'tampered' WHERE id = 1;`)
@@ -328,16 +328,16 @@ describe('Prisma PostgreSQL Schema & Domain Integration Tests', () => {
     ).rejects.toThrow(/must be owner|permission denied/i);
 
     await expect(
-      prisma.$executeRawUnsafe(`SET ROLE postgres;`)
+      prisma.$executeRawUnsafe(`SET ROLE scamfy_bootstrap_admin;`)
     ).rejects.toThrow(/permission denied/i);
   });
 
   it('blocks concurrent integration test sessions via PostgreSQL advisory lock', async () => {
-    assertVerifiedTestClient(prisma);
+    await assertVerifiedTestClient(prisma as unknown as GuardQueryableClient);
     const secondClient = await createVerifiedTestPrismaClient();
     try {
       await expect(
-        acquireIntegrationTestLock(secondClient as unknown as GuardQueryableClient, 250)
+        acquireIntegrationTestLock(secondClient as unknown as GuardQueryableClient, process.env, 250)
       ).rejects.toThrow(/Timed out waiting for cross-process PostgreSQL integration test advisory lock/i);
     } finally {
       await secondClient.$disconnect();

@@ -184,8 +184,8 @@ export function MuleReceivedFundsGuide({
                   isActive
                     ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                     : isCompleted
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                    : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
                 )}
               >
                 {isCompleted ? (
@@ -465,7 +465,7 @@ export function MuleReceivedFundsGuide({
                   <input
                     type="checkbox"
                     checked={Boolean(checkedItems[item.id])}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     className="h-4 w-4 rounded border-border text-primary focus:ring-primary mt-0.5"
                   />
                   <div className="space-y-0.5">

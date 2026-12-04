@@ -1,6 +1,8 @@
 # Isolated PostgreSQL 17 test container for Scamfy integration tests.
 # Strictly bound to localhost (127.0.0.1:55432) with ephemeral tmpfs storage.
-# Never shares volumes, credentials, or networks with application/production databases.
+# Separates privileged bootstrap role (scamfy_bootstrap_admin) from restricted
+# integration-test role (scamfy_test_role). Never shares volumes or networks
+# with application/production databases.
 
 services:
   scamfy-test-db:
@@ -10,9 +12,15 @@ services:
     ports:
       - "127.0.0.1:55432:5432"
     environment:
-      POSTGRES_DB: scamfy_integration_test
-      POSTGRES_USER: scamfy_test_role
-      POSTGRES_PASSWORD: scamfy_test_local_only_pw
+      POSTGRES_DB: postgres
+      POSTGRES_USER: scamfy_bootstrap_admin
+      POSTGRES_PASSWORD: ${SCAMFY_TEST_BOOTSTRAP_PASSWORD:-scamfy_bootstrap_local_only}
+      SCAMFY_TEST_DB_NAME: ${SCAMFY_TEST_DB_NAME:-scamfy_integration_test}
+      SCAMFY_TEST_DB_ROLE: ${SCAMFY_TEST_DB_ROLE:-scamfy_test_role}
+      SCAMFY_TEST_DB_PASSWORD: ${SCAMFY_TEST_DB_PASSWORD:-scamfy_test_local_only_pw}
+      SCAMFY_TEST_DB_SENTINEL: ${SCAMFY_TEST_DB_SENTINEL:-scamfy-isolated-pg17-test-v1}
+    volumes:
+      - ./scripts/docker-init:/docker-entrypoint-initdb.d:ro
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:

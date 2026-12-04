@@ -213,6 +213,14 @@ export function ReportingHandoffDrawer({
     return extractTransferrableFields(payloadInput, compiledResult);
   }, [payloadInput, compiledResult]);
 
+  // Stable content signature to avoid resetting state on unstable inline object references
+  const contextSignature = React.useMemo(() => {
+    const channelPart = channel?.id ?? "";
+    const narrativePart = compiledResult?.formattedNarrative ?? "";
+    const fieldsPart = fields.map((f) => `${f.id}:${f.value}`).join("|");
+    return `${channelPart}::${narrativePart}::${fieldsPart}`;
+  }, [channel?.id, compiledResult?.formattedNarrative, fields]);
+
   // Checklist tracking which fields user has marked as transferred
   const [transferredFields, setTransferredFields] = React.useState<Record<string, boolean>>({});
 
@@ -226,10 +234,14 @@ export function ReportingHandoffDrawer({
   // Screen reader announcement state
   const [announcement, setAnnouncement] = React.useState<string>("");
 
-  // Synchronize transient feedback state on both programmatic and user-initiated close
+  // Monotonic session generation incremented on close/reopen or channel/payload change
+  const [sessionGen, setSessionGen] = React.useState(0);
   const [prevIsOpen, setPrevIsOpen] = React.useState(isOpen);
+  const [prevContextSignature, setPrevContextSignature] = React.useState(contextSignature);
+
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
+    setSessionGen((g) => g + 1);
     if (!isOpen) {
       setCopiedFieldId(null);
       setCopyErrorFieldId(null);
@@ -238,29 +250,79 @@ export function ReportingHandoffDrawer({
     }
   }
 
+  if (contextSignature !== prevContextSignature) {
+    setPrevContextSignature(contextSignature);
+    setSessionGen((g) => g + 1);
+    setTransferredFields({});
+    setCopiedFieldId(null);
+    setCopyErrorFieldId(null);
+    setCopiedAll(false);
+    setAnnouncement("");
+  }
+
+  const isMountedRef = React.useRef(true);
+  const activeSessionRef = React.useRef({ sessionGen, isOpen });
+  const fieldCopySeqRef = React.useRef(0);
+  const dossierCopySeqRef = React.useRef(0);
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyAllTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useLayoutEffect(() => {
+    activeSessionRef.current = { sessionGen, isOpen };
+    if (!isOpen) {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      if (copyAllTimerRef.current) {
+        clearTimeout(copyAllTimerRef.current);
+        copyAllTimerRef.current = null;
+      }
+    }
+  }, [sessionGen, isOpen]);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (copyAllTimerRef.current) clearTimeout(copyAllTimerRef.current);
+    };
+  }, []);
+
+  const clearTimersAndFeedback = () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    if (copyAllTimerRef.current) {
+      clearTimeout(copyAllTimerRef.current);
+      copyAllTimerRef.current = null;
+    }
+    setCopiedFieldId(null);
+    setCopyErrorFieldId(null);
+    setCopiedAll(false);
+    setAnnouncement("");
+  };
+
   const handleOpenChange = (open: boolean) => {
     if (!open) {
-      setCopiedFieldId(null);
-      setCopyErrorFieldId(null);
-      setCopiedAll(false);
-      setAnnouncement("");
+      clearTimersAndFeedback();
     }
     onOpenChange(open);
   };
 
   const toggleFieldCheck = (fieldId: string) => {
-    setTransferredFields((prev) => {
-      const nextState = !prev[fieldId];
-      const field = fields.find((f) => f.id === fieldId);
-      if (field) {
-        setAnnouncement(
-          nextState
-            ? `Marked ${field.label} as transferred.`
-            : `Unmarked ${field.label}.`
-        );
-      }
-      return { ...prev, [fieldId]: nextState };
-    });
+    const nextState = !transferredFields[fieldId];
+    const field = fields.find((f) => f.id === fieldId);
+    setTransferredFields((prev) => ({ ...prev, [fieldId]: !prev[fieldId] }));
+    if (field) {
+      setAnnouncement(
+        nextState
+          ? `Marked ${field.label} as transferred.`
+          : `Unmarked ${field.label}.`
+      );
+    }
   };
 
   const handleResetChecklist = () => {
@@ -269,9 +331,21 @@ export function ReportingHandoffDrawer({
   };
 
   const handleCopyField = async (field: TransferrableField) => {
+    const capturedSessionGen = activeSessionRef.current.sessionGen;
+    const myCopySeq = ++fieldCopySeqRef.current;
+
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(field.value);
+        if (
+          !isMountedRef.current ||
+          !activeSessionRef.current.isOpen ||
+          activeSessionRef.current.sessionGen !== capturedSessionGen ||
+          fieldCopySeqRef.current !== myCopySeq
+        ) {
+          return;
+        }
+
         setCopiedFieldId(field.id);
         setCopyErrorFieldId(null);
         setAnnouncement(`${field.label} copied to clipboard.`);
@@ -279,17 +353,43 @@ export function ReportingHandoffDrawer({
         // Auto-check the transferred mark for convenience
         setTransferredFields((prev) => ({ ...prev, [field.id]: true }));
 
-        setTimeout(() => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          if (
+            !isMountedRef.current ||
+            activeSessionRef.current.sessionGen !== capturedSessionGen ||
+            fieldCopySeqRef.current !== myCopySeq
+          ) {
+            return;
+          }
           setCopiedFieldId((current) => (current === field.id ? null : current));
         }, 2000);
       } else {
         throw new Error("Clipboard API unavailable");
       }
     } catch {
+      if (
+        !isMountedRef.current ||
+        !activeSessionRef.current.isOpen ||
+        activeSessionRef.current.sessionGen !== capturedSessionGen ||
+        fieldCopySeqRef.current !== myCopySeq
+      ) {
+        return;
+      }
+
       setCopyErrorFieldId(field.id);
       setCopiedFieldId(null);
       setAnnouncement(`Failed to copy ${field.label} to clipboard.`);
-      setTimeout(() => {
+
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        if (
+          !isMountedRef.current ||
+          activeSessionRef.current.sessionGen !== capturedSessionGen ||
+          fieldCopySeqRef.current !== myCopySeq
+        ) {
+          return;
+        }
         setCopyErrorFieldId((current) => (current === field.id ? null : current));
       }, 2500);
     }
@@ -302,9 +402,21 @@ export function ReportingHandoffDrawer({
 
     if (!textToCopy) return;
 
+    const capturedSessionGen = activeSessionRef.current.sessionGen;
+    const myDossierSeq = ++dossierCopySeqRef.current;
+
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(textToCopy);
+        if (
+          !isMountedRef.current ||
+          !activeSessionRef.current.isOpen ||
+          activeSessionRef.current.sessionGen !== capturedSessionGen ||
+          dossierCopySeqRef.current !== myDossierSeq
+        ) {
+          return;
+        }
+
         setCopiedAll(true);
         setAnnouncement("Complete factual narrative copied to clipboard.");
 
@@ -314,9 +426,29 @@ export function ReportingHandoffDrawer({
           setTransferredFields((prev) => ({ ...prev, [narrativeField.id]: true }));
         }
 
-        setTimeout(() => setCopiedAll(false), 2000);
+        if (copyAllTimerRef.current) clearTimeout(copyAllTimerRef.current);
+        copyAllTimerRef.current = setTimeout(() => {
+          if (
+            !isMountedRef.current ||
+            activeSessionRef.current.sessionGen !== capturedSessionGen ||
+            dossierCopySeqRef.current !== myDossierSeq
+          ) {
+            return;
+          }
+          setCopiedAll(false);
+        }, 2000);
+      } else {
+        throw new Error("Clipboard API unavailable");
       }
     } catch {
+      if (
+        !isMountedRef.current ||
+        !activeSessionRef.current.isOpen ||
+        activeSessionRef.current.sessionGen !== capturedSessionGen ||
+        dossierCopySeqRef.current !== myDossierSeq
+      ) {
+        return;
+      }
       setAnnouncement("Failed to copy complete narrative to clipboard.");
     }
   };

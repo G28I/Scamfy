@@ -42,9 +42,9 @@
 - [x] Task 2: Rapid-Response Financial Fraud Protocol & Intercept Modal (components/domain/rapid-response-modal.tsx, components/__tests__/rapid-response-modal.test.tsx)
 - [x] Task 3: Official Reporting Gateway Directory UI (components/domain/official-reporting-gateway.tsx, components/__tests__/official-reporting-gateway.test.tsx) [Standalone route deferred to designated phase integration]
 - [x] Task 4: Factual Complaint Payload Builder & Evidence Export (lib/complaint-builder.ts, components/domain/complaint-payload-modal.tsx, lib/__tests__/complaint-builder.test.ts, components/__tests__/complaint-payload-modal.test.tsx)
-- [x] Task 5: Hybrid Submission Drawer & Verified Deep Links (components/domain/reporting-handoff-drawer.tsx, components/__tests__/reporting-handoff-drawer.test.tsx) — **ACCEPTED (Stage 1B Defect Closure Verified: 23/23 drawer tests × 5 runs + Playwright bank desk verification)**
-- [ ] Task 6: Privacy-Safe Complaint Reference Tracker, Storage & API — **STAGE 1A & STAGE 1B COMPLETE (DB Safety Hardened + Task 5 Defects Closed); STAGE 2 PENDING APPROVAL** (Sequence: Stage 2 Schema & Migration → Stage 3 Backend API → Stage 4 Tracker UI & Consent Storage → Stage 5 Integration & Release Verification)
-- [ ] Pending Deliverables Preserved: `OFF-06` privacy amendment, standalone `/official-reporting` page, header/footer navigation integration, remaining auth/dynamic accessibility verification, and default Turbopack build investigation
+- [ ] Task 5: Hybrid Submission Drawer & Verified Deep Links (components/domain/reporting-handoff-drawer.tsx, components/__tests__/reporting-handoff-drawer.test.tsx) — **STAGE 1B REMEDIATION UNDER VERIFICATION (Reconciling Drawer Lifecycle Guards with Independent GitHub Review)**
+- [ ] Task 6: Privacy-Safe Complaint Reference Tracker, Storage & API — **STAGE 1A COMPLETE; STAGE 1B: IMPLEMENTATION CORRECTION REQUIRED — INDEPENDENT REVIEW FINDINGS OPEN** (Sequence: Stage 2 Schema & Migration → Stage 3 Backend API → Stage 4 Tracker UI & Consent Storage → Stage 5 Integration & Release Verification)
+- [ ] Pending Deliverables Preserved: `OFF-06` privacy amendment, Task 6 Stages 2–5, standalone `/official-reporting` page, header/footer navigation integration, remaining auth/dynamic accessibility verification, and default Turbopack build investigation
 
 ---
 
